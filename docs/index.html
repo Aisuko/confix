@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoCHI · Why Are LLMs Confidently Wrong? (NeurIPS 2026)</title>
+<meta name="description" content="CoCHI: Class-oriented Causal Head Intervention. Finding and masking the attention heads behind overconfident errors in LLMs. NeurIPS 2026.">
+<meta property="og:title" content="Why Are LLMs Confidently Wrong? Correcting Overconfident Errors via Causal Head Intervention">
+<meta property="og:description" content="CoCHI finds the attention heads that drive confident errors and masks them at inference. No weight updates, no inference overhead.">
+<meta property="og:image" content="img/framework.png">
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>try{const t=localStorage.getItem('cochi-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+<script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#summary">Skip to content</a>
+
+<header class="topbar">
+  <nav class="wrap nav" aria-label="Sections">
+    <a class="brand" href="#top">Co<span>CHI</span></a>
+    <div class="nav-links">
+      <a href="#summary">Summary</a><a href="#problem">Problem</a><a href="#method">Method</a><a href="#explore">Explore</a><a href="#case">Case study</a><a href="#results">Results</a><a href="#cite">Cite</a>
+    </div>
+    <button class="theme-btn" id="theme" type="button" aria-label="Toggle dark mode"><span aria-hidden="true">◐</span></button>
+  </nav>
+</header>
+
+<main id="top">
+<!-- ============ HERO ============ -->
+<section class="hero wrap">
+  <div class="hero-text">
+    <p class="venue"><span class="pill">NeurIPS 2026</span> Poster #S401 · Hall 1–4 · Sydney · Tue 8 Dec, 10:00–13:00 AEDT</p>
+    <h1>Why are LLMs <em>confidently</em> wrong?</h1>
+    <p class="subtitle">Correcting overconfident errors via <strong>Class-oriented Causal Head Intervention</strong> (CoCHI)</p>
+    <p class="hero-lede">Calibration is usually fixed after the output. CoCHI looks inside the model instead. It finds the attention heads that cause <span class="hl-wrong">confident errors</span>, masks a small number of them, and leaves the weights unchanged.</p>
+    <div class="cta">
+      <a class="btn primary" href="#explore">Try the interactive demos</a>
+      <a class="btn" href="https://neurips.cc/virtual/2026/loc/sydney/poster/153112" target="_blank" rel="noopener">NeurIPS page ↗</a>
+      <a class="btn" href="https://arxiv.org/abs/2610.34994" target="_blank" rel="noopener">Paper (arXiv) ↗</a>
+      <a class="btn" href="https://github.com/Aisuko/confix" target="_blank" rel="noopener">Code ↗</a>
+    </div>
+    <p class="authors">
+      <a href="https://scholar.google.com/citations?user=fUjL_jYAAAAJ" target="_blank" rel="noopener">Jing Ren<sup>#</sup></a>
+      <a href="https://scholar.google.com/citations?user=D3-py-8AAAAJ" target="_blank" rel="noopener">Bowen Li<sup>#</sup></a>
+      <a href="https://scholar.google.com/citations?user=znODztEAAAAJ" target="_blank" rel="noopener">Ziqi Xu<sup>*</sup></a>
+      <a href="https://scholar.google.com/citations?user=1iN2cx0AAAAJ" target="_blank" rel="noopener">Xuechao Yang</a>
+      <a href="https://scholar.google.com/citations?user=HDFA2VYAAAAJ" target="_blank" rel="noopener">Feng Xia</a>
+    </p>
+    <p class="affil">RMIT University · <sup>#</sup>Equal contribution · <sup>*</sup>Corresponding author</p>
+    <p class="tags"><span>Calibration</span><span>Overconfidence</span><span>Causal head gating</span><span>Mechanistic interpretability</span></p>
+  </div>
+
+  <figure class="hero-fig card" aria-labelledby="hero-cap">
+    <div class="fig-head"><span class="mono">confidence field</span><span class="mono dim">illustrative</span></div>
+    <canvas id="field" height="320" role="img" aria-label="Toy predictions plotted by confidence. Correct answers in the top lane, wrong answers in the bottom lane. Applying CoCHI pulls confident wrong answers toward lower confidence."></canvas>
+    <div class="fig-foot">
+      <div class="legend"><i class="dot right"></i>correct <i class="dot wrong"></i>wrong, c ≥ τ<sub>c</sub> <i class="dot muted"></i>wrong, c &lt; τ<sub>c</sub></div>
+      <button class="switch" id="hero-toggle" type="button" aria-pressed="false"><span class="knob" aria-hidden="true"></span>Apply CoCHI</button>
+    </div>
+    <figcaption id="hero-cap" class="small">Each dot is one toy prediction. Masking the heads behind <span class="hl-wrong">wrong_high</span> pulls those errors to lower confidence, while confident correct answers stay where they are.</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 01 SUMMARY ============ -->
+<section id="summary" class="section wrap">
+  <header class="sec-head"><span class="sec-no">01</span><h2>Summary</h2></header>
+  <div class="two-col">
+    <div class="prose">
+      <p class="lead">A model can be certain and still wrong. Methods like temperature scaling adjust the logits after the fact. They don't say <em>which parts of the network</em> produce the misplaced certainty.</p>
+      <p>CoCHI treats miscalibration as a <strong>causal property of model internals</strong>. It sorts predictions into four classes by correctness and confidence. It then runs causal head gating on each class to find the heads that drive each behaviour, and builds a compact mask that silences the most influential problem heads at inference.</p>
+      <ol class="contrib">
+        <li><b>A structural causal mask for calibration</b> that acts on model internals rather than post-hoc output adjustment.</li>
+        <li><b>Four calibration classes</b> (correctness × confidence) that isolate the heads that promote overconfident errors or fail to support correct predictions.</li>
+        <li><b>CoCHI</b>, an inference-time framework: class-aware causal analysis followed by a structured head mask.</li>
+        <li><b>Consistent calibration gains</b> (ECE, NLL, Brier) on five multiple-choice QA benchmarks with three LLMs, with accuracy maintained.</li>
+      </ol>
+    </div>
+    <div class="stats">
+      <div class="stat"><b data-count="3">3</b><span>open LLMs<br><small>Gemma-2-9B · LLaMA-3.1-8B · Mistral-7B</small></span></div>
+      <div class="stat"><b data-count="5">5</b><span>MCQA benchmarks<br><small>general, science, medical</small></span></div>
+      <div class="stat"><b>≤<span data-count="40">40</span></b><span>labelled calibration samples<br><small>≤ 10 per class, per dataset</small></span></div>
+      <div class="stat"><b><span data-count="8">8</span>–<span data-count="10">10</span></b><span>heads masked<br><small>k = 10 LLaMA · k = 8 Gemma, Mistral</small></span></div>
+      <div class="stat"><b><span data-count="40">40</span> B</b><span>calibration artifact<br><small>vs 1.0 MB for Thermometer</small></span></div>
+      <div class="stat"><b>0</b><span>inference overhead<br><small>masked heads can be pruned</small></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 02 PROBLEM ============ -->
+<section id="problem" class="section wrap">
+  <header class="sec-head"><span class="sec-no">02</span><h2>The problem: four kinds of answer</h2></header>
+  <div class="prose narrow">
+    <p>For a multiple-choice question, the model predicts ŷ(x) = arg max<sub>y</sub> p<sub>θ</sub>(y|x) with confidence c(x) = max<sub>y</sub> p<sub>θ</sub>(y|x). The failure mode CoCHI targets is the <span class="hl-wrong">overconfident error</span>: ŷ(x) ≠ y* and c(x) ≥ τ<sub>c</sub>. Splitting by correctness and by confidence gives four calibration classes. This keeps confident errors apart from other mistakes instead of mixing them together.</p>
+  </div>
+
+  <div class="demo card" id="sorter">
+    <div class="demo-head">
+      <div><span class="mono dim">Demo 1</span><h3>Calibration-class sorter</h3></div>
+      <label class="slider-lbl">τ<sub>c</sub> = <output id="tau-out">0.5</output>
+        <input type="range" id="tau" min="0" max="5" step="1" value="3" aria-label="Confidence threshold tau c" list="tau-ticks">
+      </label>
+    </div>
+    <div class="sorter-body">
+      <div class="quad-wrap">
+        <div class="quad-axis-x"><span>c &lt; τ<sub>c</sub> (low)</span><span>c ≥ τ<sub>c</sub> (high)</span></div>
+        <div class="quad-axis-y"><span>correct</span><span>wrong</span></div>
+        <div class="quads" id="quads">
+          <div class="quad q-cl"><span class="q-name">correct_low</span><span class="q-n" data-n="correct_low">0</span></div>
+          <div class="quad q-ch"><span class="q-name">correct_high</span><span class="q-tag">guarded</span><span class="q-n" data-n="correct_high">0</span></div>
+          <div class="quad q-wl"><span class="q-name">wrong_low</span><span class="q-n" data-n="wrong_low">0</span></div>
+          <div class="quad q-wh"><span class="q-name">wrong_high</span><span class="q-tag">primary target</span><span class="q-n" data-n="wrong_high">0</span></div>
+          <div class="dots" id="sorter-dots" aria-hidden="true"></div>
+        </div>
+      </div>
+      <aside class="side">
+        <p class="mono dim">Paper, Table 3 · LLaMA-3.1-8B on MMLU</p>
+        <table class="mini" id="tau-table"><thead><tr><th>τ<sub>c</sub></th><th>Acc ↑</th><th>ECE ↓</th><th>NLL ↓</th><th>BS ↓</th></tr></thead><tbody></tbody></table>
+        <p class="small" id="tau-note"></p>
+        <p class="small dim">The 120 dots are toy predictions; the table shows real results. Classes are only used to <em>build</em> the mask. At test time, one global mask is applied to every input, with no labels and no per-sample class.</p>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 03 METHOD ============ -->
+<section id="method" class="section wrap">
+  <header class="sec-head"><span class="sec-no">03</span><h2>Method</h2></header>
+  <figure class="framework card">
+    <button class="fig-btn" id="fig1-open" type="button" aria-label="Enlarge Figure 1"><img src="img/framework.png" alt="CoCHI framework: calibration-class decomposition, class-conditioned causal head attribution, canonical-union mask construction, and inference-time intervention." loading="lazy" width="4015" height="2827"></button>
+    <figcaption class="small"><b>Figure 1.</b> The CoCHI framework (click to enlarge).</figcaption>
+  </figure>
+
+  <ol class="steps">
+    <li>
+      <span class="step-no">1</span>
+      <div><h3>Decompose predictions</h3>
+      <p>Score a small, balanced calibration pool (≤ 10 per class, ≤ 40 total). Split it into <code>correct_high</code>, <code>correct_low</code>, <code>wrong_high</code> and <code>wrong_low</code> at τ<sub>c</sub> = 0.5.</p></div>
+    </li>
+    <li>
+      <span class="step-no">2</span>
+      <div><h3>Class-conditioned causal head gating</h3>
+      <p>For each class, learn a sigmoid gate on every head, x̃<sub>l,h</sub> = σ(z<sub>l,h</sub>)·x<sub>l,h</sub>, with weights frozen and the model's own predictions as targets. After an unregularised warm-up (λ = 0), two branches run with λ = +0.1 (sparsity, giving the <b>necessary</b> score s<sup>nec</sup>) and λ = −0.1 (retention, giving the <b>sufficient</b> score s<sup>suf</sup>).</p>
+      <p class="eq">facilitating ⇔ s<sup>nec</sup> ≥ τ ∧ s<sup>suf</sup> ≥ τ &nbsp;·&nbsp; interfering ⇔ s<sup>nec</sup> &lt; τ ∧ s<sup>suf</sup> ≥ τ &nbsp;·&nbsp; irrelevant otherwise &nbsp;(τ = 0.5)</p></div>
+    </li>
+    <li>
+      <span class="step-no">3</span>
+      <div><h3>Canonical-union mask</h3>
+      <p>Take <b class="c-wrong">H<sub>err</sub></b>, the heads that <em>facilitate</em> <code>wrong_high</code>, and <b class="c-noise">H<sub>noise</sub></b>, the heads that do <em>not</em> facilitate <code>correct_high</code>. Rank H<sub>err</sub> ∪ H<sub>noise</sub> by r(h) = max(|s<sup>nec</sup>|, |s<sup>suf</sup>|) and keep the top-k. A ranking penalty <b class="c-guard">guards</b> the heads that support confident correct answers, which keeps ΔECE on <code>correct_high</code> below 0.015.</p></div>
+    </li>
+    <li>
+      <span class="step-no">4</span>
+      <div><h3>Gate at inference</h3>
+      <p>Set g<sub>h</sub> = 0 for h ∈ H<sub>top-k</sub> and 1 otherwise, so z̃<sub>h</sub>(x) = g<sub>h</sub>·z<sub>h</sub>(x). There's no parameter update and no per-input work. The masked heads can be removed outright, giving a smaller model.</p></div>
+    </li>
+  </ol>
+</section>
+
+<!-- ============ 04 EXPLORE ============ -->
+<section id="explore" class="section wrap">
+  <header class="sec-head"><span class="sec-no">04</span><h2>Explore</h2></header>
+  <p class="prose narrow">Three hands-on demos for the claims in §4–§5. The head grid and reliability bars are <b>toy illustrations</b>. Every number labelled <span class="mono">paper</span> is taken directly from the paper's tables.</p>
+
+  <!-- Demo 2: mask builder -->
+  <div class="demo card" id="builder">
+    <div class="demo-head">
+      <div><span class="mono dim">Demo 2</span><h3>Build the protected mask, step by step</h3></div>
+      <div class="stepper" role="tablist" aria-label="Mask construction steps">
+        <button type="button" role="tab" data-step="0" aria-selected="true">1 · Gates on wrong_high</button>
+        <button type="button" role="tab" data-step="1" aria-selected="false">2 · Gates on correct_high</button>
+        <button type="button" role="tab" data-step="2" aria-selected="false">3 · Union + guard</button>
+        <button type="button" role="tab" data-step="3" aria-selected="false">4 · Rank, top-k</button>
+        <button type="button" role="tab" data-step="4" aria-selected="false">5 · Intervene</button>
+      </div>
+    </div>
+    <div class="builder-body">
+      <div>
+        <div class="grid-wrap">
+          <div class="grid-ylab mono dim">layer ↓ &nbsp; head →</div>
+          <div class="headgrid" id="headgrid" role="grid" aria-label="Toy attention-head grid"></div>
+        </div>
+        <div class="legend builder-legend" id="builder-legend"></div>
+        <label class="slider-lbl k-lbl" id="k-wrap">top-k = <output id="k-out">8</output>
+          <input type="range" id="k" min="1" max="20" value="8" aria-label="Number of heads to mask">
+        </label>
+      </div>
+      <aside class="side">
+        <p class="step-text" id="step-text"></p>
+        <div class="inspector" id="inspector" aria-live="polite"><p class="dim small">Hover or tap a head to see its gate scores.</p></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Demo 3: reliability -->
+  <div class="demo card" id="reliab">
+    <div class="demo-head">
+      <div><span class="mono dim">Demo 3</span><h3>Reliability diagram: before and after</h3></div>
+      <button class="switch" id="rel-toggle" type="button" aria-pressed="false"><span class="knob" aria-hidden="true"></span>Apply CoCHI</button>
+    </div>
+    <div class="rel-body">
+      <div>
+        <svg id="rel-svg" viewBox="0 0 420 320" role="img" aria-label="Reliability diagram: accuracy per confidence bin against the diagonal of perfect calibration."></svg>
+        <p class="small dim">Toy bins. Bars show accuracy per confidence bin, and the shaded gap is the miscalibration that ECE averages. When the bar sits below the diagonal, the model is overconfident.</p>
+      </div>
+      <aside class="side">
+        <p class="mono dim">Toy ECE</p>
+        <p class="big-num" id="rel-ece">–</p>
+        <hr>
+        <p class="mono dim">Paper · ECE ↓ (TS vs CoCHI)</p>
+        <div class="selects">
+          <select id="rel-model" aria-label="Model"></select>
+          <select id="rel-data" aria-label="Dataset"></select>
+        </div>
+        <div class="ece-compare" id="rel-real"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Demo 4: top-k + ablation -->
+  <div class="demo card" id="ablate">
+    <div class="demo-head">
+      <div><span class="mono dim">Demo 4</span><h3>How few heads? And which ones?</h3></div>
+      <div class="seg" role="group" aria-label="Model" id="k-model"></div>
+    </div>
+    <div class="ablate-body">
+      <div>
+        <p class="mono dim">A · Mask size against the whole model</p>
+        <div class="allheads" id="allheads" aria-hidden="true"></div>
+        <label class="slider-lbl">k = <output id="k2-out">10</output>
+          <input type="range" id="k2" min="1" max="20" value="10" aria-label="Masked heads">
+        </label>
+        <p class="small" id="k2-text"></p>
+      </div>
+      <div>
+        <p class="mono dim">B · Paper, Table 2: masking strategy ablation (LLaMA-3.1-8B, MMLU)</p>
+        <div class="metric-seg seg" role="group" aria-label="Metric" id="abl-metric">
+          <button type="button" data-m="acc" aria-pressed="true">Accuracy ↑</button>
+          <button type="button" data-m="ece" aria-pressed="false">ECE ↓</button>
+        </div>
+        <div class="bars" id="abl-bars"></div>
+        <p class="small" id="abl-text"></p>
+      </div>
+    </div>
+    <div class="eff">
+      <p class="mono dim">Paper, Table 4: efficiency with 40 calibration samples on MMLU</p>
+      <div class="table-scroll"><table class="mini wide"><thead><tr><th>Method</th><th>GPU</th><th>Cal. time (s) ↓</th><th>Artifact ↓</th><th>Inference overhead</th><th>Prunable</th></tr></thead>
+      <tbody>
+        <tr><th>TS</th><td>No</td><td>0.5</td><td>4 B</td><td>Negligible</td><td>No</td></tr>
+        <tr><th>ATS</th><td>No</td><td>25.8</td><td>16 B</td><td>Negligible</td><td>No</td></tr>
+        <tr><th>ITI</th><td>Yes</td><td>18.4</td><td>16 KB</td><td>O(k·d)</td><td>No</td></tr>
+        <tr><th>Therm.</th><td>No</td><td>19.4</td><td>1.0 MB</td><td>O(H·C)</td><td>No</td></tr>
+        <tr class="ours"><th>CoCHI</th><td>Yes</td><td>69.9</td><td>40 B</td><td>None</td><td>Yes</td></tr>
+      </tbody></table></div>
+      <p class="small dim">Table 7: CoCHI's one-time calibration takes 39 ± 21 s (Mistral-7B, 28.1 GiB peak), 58 ± 20 s (LLaMA-3.1-8B, 30.4 GiB) and 88 ± 23 s (Gemma-2-9B, 46.2 GiB).</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 05 CASE STUDY ============ -->
+<section id="case" class="section wrap">
+  <header class="sec-head"><span class="sec-no">05</span><h2>Case study: beyond the target class</h2></header>
+  <div class="two-col">
+    <div class="prose">
+      <p>CoCHI is built to fix <span class="hl-wrong">wrong_high</span> errors. Figure 2 of the paper compares per-class ECE with and without the mask on all five datasets and finds a second benefit: <b>under-confident correct answers</b> (<code>correct_low</code>) also become better calibrated. Their ECE drops by 12–19%, for example by about 0.10 on MMLU and 0.09 on MedMCQA.</p>
+      <p>On the harder <code>wrong_high</code> subset, ECE falls on every dataset too, by smaller margins (2–6%). Suppressing the causally relevant heads makes confidence more stable overall.</p>
+    </div>
+    <div class="card demo">
+      <div class="demo-head">
+        <div class="seg" role="group" aria-label="Subset" id="case-seg">
+          <button type="button" data-c="cl" aria-pressed="true">correct_low</button>
+          <button type="button" data-c="wh" aria-pressed="false">wrong_high</button>
+        </div>
+        <span class="mono dim">ECE reduction vs. unmasked</span>
+      </div>
+      <div class="bars" id="case-bars"></div>
+      <button class="btn small-btn" id="fig2-toggle" type="button" aria-expanded="false">Show the paper's original Figure 2</button>
+      <figure class="fig2" id="fig2" hidden><img src="img/case_study.jpg" alt="Figure 2: ECE comparison between the unmasked model and CoCHI on correct_low and wrong_high subsets across five datasets." loading="lazy"><figcaption class="small">Figure 2 of the paper.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 06 RESULTS ============ -->
+<section id="results" class="section wrap">
+  <header class="sec-head"><span class="sec-no">06</span><h2>Results</h2></header>
+  <div class="setup">
+    <div><span class="mono dim">Models</span><p>Gemma-2-9B, LLaMA-3.1-8B, Mistral-7B-v0.1 (zero-shot)</p></div>
+    <div><span class="mono dim">Datasets</span><p>MMLU, MedMCQA, OpenBookQA, MedQA-USMLE, SciQ (4-choice)</p></div>
+    <div><span class="mono dim">Baselines</span><p>Temperature Scaling, ITI, Thermometer, Adaptive TS</p></div>
+    <div><span class="mono dim">Metrics</span><p>Accuracy ↑, ECE ↓, NLL ↓, Brier ↓ (mean ± std)</p></div>
+  </div>
+
+  <div class="card demo" id="res">
+    <div class="demo-head res-controls">
+      <div class="seg" role="group" aria-label="Model" id="res-model"></div>
+      <div class="selects">
+        <select id="res-data" aria-label="Dataset"></select>
+        <select id="res-metric" aria-label="Metric"><option value="1">ECE ↓</option><option value="2">NLL ↓</option><option value="3">Brier ↓</option><option value="0">Accuracy ↑</option></select>
+      </div>
+    </div>
+    <div class="res-body">
+      <div>
+        <div class="bars" id="res-bars"></div>
+        <div class="res-summary" id="res-summary"></div>
+      </div>
+      <div class="table-scroll"><table class="mini wide" id="res-table"><caption class="mono dim" id="res-cap"></caption><thead><tr><th>Method</th><th>Accuracy ↑</th><th>ECE ↓</th><th>NLL ↓</th><th>Brier ↓</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <p class="small dim">Tables 1 and 6 of the paper. The best mean per metric is in bold. The SciQ results come from Appendix Table 6.</p>
+  </div>
+
+  <div class="findings">
+    <article><span class="mono">F1</span><h3>Consistently better calibration</h3><p>CoCHI gets the lowest or near-lowest ECE, NLL and Brier score across models and datasets while keeping accuracy competitive. <span id="win-count"></span></p></article>
+    <article><span class="mono">F2</span><h3>Baselines are unstable</h3><p>TS and ATS help only marginally and sometimes make calibration much worse. Thermometer often inflates NLL. ITI varies widely across models.</p></article>
+    <article><span class="mono">F3</span><h3>Selection beats removal</h3><p>Broad or random masks collapse accuracy to about 0.21. Choosing a compact top-k from the canonical union is what makes the intervention work (Table 2).</p></article>
+    <article><span class="mono">F4</span><h3>A moderate threshold works best</h3><p>Performance is fairly stable across τ<sub>c</sub>. τ<sub>c</sub> = 0.5 gives the best trade-off, and 0.7 or 0.9 raise ECE and NLL (Table 3).</p></article>
+  </div>
+</section>
+
+<!-- ============ 07 SCOPE ============ -->
+<section id="scope" class="section wrap">
+  <header class="sec-head"><span class="sec-no">07</span><h2>Scope &amp; limitations</h2></header>
+  <ul class="scope">
+    <li><b>Multiple-choice QA only.</b> Confidence is defined over a fixed answer space. Open-ended generation, long-form reasoning and multi-turn dialogue need further work, since correctness and confidence are harder to define there.</li>
+    <li><b>Head-level intervention.</b> Attention heads are an efficient, interpretable unit, but they may miss miscalibration that comes from MLP layers, the residual stream or cross-layer interactions.</li>
+    <li><b>Labelled calibration set.</b> Building the mask needs a few labelled examples (≤ 40 per dataset). At inference, no labels or per-sample class are needed.</li>
+  </ul>
+</section>
+
+<!-- ============ 08 ACK + CITE ============ -->
+<section id="cite" class="section wrap">
+  <header class="sec-head"><span class="sec-no">08</span><h2>Acknowledgements &amp; citation</h2></header>
+  <div class="two-col">
+    <div class="ack">
+      <a href="https://www.rmit.edu.au/" target="_blank" rel="noopener" class="ack-logo"><img src="img/rmit_race.svg" alt="RMIT RACE" width="206" height="162"></a>
+      <p>We acknowledge the RMIT Advanced Compute Environment (RACE) for the high-performance computing resources that supported this research. Thanks to <a href="https://www.linkedin.com/in/patrick-d-taylor" target="_blank" rel="noopener">Patrick Taylor</a> for technical support and <a href="https://github.com/Comanx" target="_blank" rel="noopener">Jack Li</a> for contributing to these pages.</p>
+    </div>
+    <div class="card bib">
+      <div class="demo-head"><span class="mono dim">BibTeX</span><button class="btn small-btn" type="button" id="copy-bib">Copy citation</button></div>
+<pre id="bibtex">@inproceedings{ren2026cochi,
+  title     = {Why Are {LLMs} Confidently Wrong? Correcting
+               Overconfident Errors via Causal Head Intervention},
+  author    = {Ren, Jing and Li, Bowen and Xu, Ziqi and
+               Yang, Xuechao and Xia, Feng},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2026},
+  eprint    = {2610.34994},
+  archivePrefix = {arXiv}
+}</pre>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer wrap">
+  <span>© 2026 CoCHI authors · RMIT University</span>
+  <span class="dim">Head grids, dots and reliability bars in the demos are illustrative. All quoted numbers come from the paper.</span>
+  <a href="#top">Back to top ↑</a>
+</footer>
+
+<dialog id="lightbox" aria-label="Figure 1 enlarged"><button type="button" class="close" id="lightbox-close" aria-label="Close">×</button><img src="img/framework.png" alt="CoCHI framework, enlarged."></dialog>
+<div class="toast" id="toast" role="status"></div>
+</body>
+</html>
